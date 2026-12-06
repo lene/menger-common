@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `TriangleMeshData` vertex stride 12 (`VertexStrideWithColour`): position(3) + normal(3) + uv(2) +
+  rgba(4), a per-vertex colour that multiplies the object's material colour and alpha. It lets a
+  mesh be coloured by a user function, e.g. an nD object by its vertex coordinates (menger#192).
+  `TriangleMeshData.withColours(mesh, rgba)` turns a stride-8 mesh and four floats per vertex into
+  a stride-12 mesh (length and finiteness are validated; values are not clamped, 0 = transparent
+  alpha, 1 = opaque). `merge` and `expandAlongNormals` work with stride 12. New constants
+  `ColourComponents` and `SupportedVertexStrides`. Additive and binary compatible.
+- `TriangleMeshData.hasUVs` is now true for strides 9 and 12 as well as 8: they all carry UVs after
+  the normal. No consumer in menger, optix-jni or menger-scene-agent called it on a stride-9 mesh.
+  The renderer must support stride 12 before a stride-12 mesh can be rendered (optix-jni's JNI layer
+  accepts 6, 8 and 9 only).
+
 ## [0.4.1] - 2026-11-20
 
 ### Removed
