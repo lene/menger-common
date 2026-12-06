@@ -10,7 +10,9 @@ package menger.common
   *   - 8 floats per vertex: position(3) + normal(3) + uv(2) [default, per AD-4]
   *   - 9 floats per vertex: position(3) + normal(3) + uv(2) + alpha(1)
   *   - 12 floats per vertex: position(3) + normal(3) + uv(2) + rgba(4), a per-vertex colour that
-  *     multiplies the object's material colour and alpha (see [[TriangleMeshData.withColours]])
+  *     multiplies the object's material colour and alpha (see [[TriangleMeshData.withColours]]).
+  *     A mesh with this stride can only be rendered by a renderer that supports it (optix-jni
+  *     from its next release).
   *
   * Index format: 3 indices per triangle
   */
@@ -35,8 +37,8 @@ case class TriangleMeshData(
 
   def numVertices: Int = if vertices.isEmpty then 0 else vertices.length / vertexStride
   def numTriangles: Int = indices.length / 3
-  /** True for every stride that carries UVs after the normal: 8, 9 and 12. */
-  def hasUVs: Boolean = vertexStride >= TriangleMeshData.DefaultVertexStride
+  /** True for every stride that carries UVs after the normal: all but the legacy stride 6. */
+  def hasUVs: Boolean = vertexStride != TriangleMeshData.LegacyVertexStride
 
 object TriangleMeshData:
   /** Default vertex stride includes UV coordinates (position + normal + UV = 8 floats) */
@@ -138,12 +140,12 @@ object TriangleMeshData:
    *
    * Takes a mesh with stride=8 (pos+normal+uv) and returns a new mesh with stride=12
    * (pos+normal+uv+rgba). `rgba` holds four floats per vertex, in vertex order: red, green, blue,
-   * alpha. The values are multipliers on the object's material colour and alpha, typically in
-   * [0, 1] (alpha 0 = transparent, 1 = opaque); they are not clamped, so a value above 1
-   * brightens and a negative one is the caller's responsibility.
+   * alpha. The values are non-negative multipliers of the object's material colour and alpha;
+   * they are not clamped above 1, so a value above 1 brightens (alpha 0 = transparent,
+   * 1 = opaque).
    *
    * @param mesh Source mesh with stride=8
-   * @param rgba Four finite floats per vertex, `4 * mesh.numVertices` in total
+   * @param rgba Four finite floats >= 0 per vertex, `4 * mesh.numVertices` in total
    * @return New mesh with stride=12 and the colour appended to every vertex
    */
   def withColours(mesh: TriangleMeshData, rgba: Array[Float]): TriangleMeshData =
@@ -156,8 +158,11 @@ object TriangleMeshData:
       s"Colours must have $ColourComponents floats per vertex " +
         s"(${mesh.numVertices * ColourComponents} for ${mesh.numVertices} vertices), got ${rgba.length}"
     )
-    val firstInvalid = rgba.indexWhere(c => c.isNaN || c.isInfinity)
-    require(firstInvalid < 0, s"Colour values must be finite, got ${rgba(firstInvalid)} at index $firstInvalid")
+    val firstInvalid = rgba.indexWhere(c => c.isNaN || c.isInfinity || c < 0f)
+    require(
+      firstInvalid < 0,
+      s"Colour values must be finite and >= 0, got ${rgba(firstInvalid)} at index $firstInvalid"
+    )
 
     val newVertices = new Array[Float](mesh.numVertices * VertexStrideWithColour)
     for (i <- 0 until mesh.numVertices) {

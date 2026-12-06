@@ -58,6 +58,21 @@ class TriangleMeshDataSuite extends AnyFlatSpec with Matchers:
     val mesh = withColours(triangle8, Array.fill(12)(2.5f))
     mesh.vertices.grouped(12).flatMap(_.drop(8)).toSeq.distinct should be (Seq(2.5f))
 
+  it should "accept zero as a value, including a fully transparent alpha" in:
+    val mesh = withColours(triangle8, Array.fill(12)(0f))
+    mesh.vertices.grouped(12).flatMap(_.drop(8)).toSeq.distinct should be (Seq(0f))
+
+  it should "reject a negative value, naming its index" in:
+    val e = the [IllegalArgumentException] thrownBy
+      withColours(triangle8, Rgba.updated(6, -0.1f))
+    e.getMessage should include ("index 6")
+    e.getMessage should include ("-0.1")
+
+  it should "reject a stride-6 mesh" in:
+    val legacy = TriangleMeshData(new Array[Float](18), Indices, LegacyVertexStride)
+    val e = the [IllegalArgumentException] thrownBy withColours(legacy, Rgba)
+    e.getMessage should include ("stride=6")
+
   it should "reject a mesh that is not stride 8" in:
     val e = the [IllegalArgumentException] thrownBy
       withColours(withAlpha(triangle8, 1f), Rgba)
