@@ -1,5 +1,5 @@
 name := "menger-common"
-version := "0.4.1"
+version := "0.4.2"
 scalaVersion := "3.8.3"
 
 organization := "io.github.lene"
@@ -50,10 +50,3 @@ mimaPreviousArtifacts := {
   ).getOrElse("")
   tags.linesIterator.filterNot(_ == version.value).toList.headOption.map(organization.value %% name.value % _).toSet
 }
-import com.typesafe.tools.mima.core._
-mimaBinaryIssueFilters ++= Seq(
-  // 0.4.1 (lene/menger#196): RenderConfig lost its `shadows` field (shadows are always on), so its
-  // constructor, apply, copy and product accessors changed; optix-jni 0.5.8 is built against it.
-  // Remove when the previous release is 0.4.1 or later.
-  ProblemFilters.exclude[Problem]("menger.common.RenderConfig.*")
-)
