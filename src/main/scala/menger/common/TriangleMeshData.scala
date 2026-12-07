@@ -8,6 +8,11 @@ package menger.common
   * Vertex formats supported:
   *   - 6 floats per vertex: position(3) + normal(3)
   *   - 8 floats per vertex: position(3) + normal(3) + uv(2) [default, per AD-4]
+  *   - 9 floats per vertex: position(3) + normal(3) + uv(2) + alpha(1)
+  *   - 12 floats per vertex: position(3) + normal(3) + uv(2) + rgba(4), a per-vertex colour that
+  *     multiplies the object's material colour and alpha (see [[TriangleMeshData.withColours]]).
+  *     A mesh with this stride can only be rendered by a renderer that supports it (optix-jni
+  *     from its next release).
   *
   * Index format: 3 indices per triangle
   */
@@ -17,8 +22,9 @@ case class TriangleMeshData(
     vertexStride: Int = TriangleMeshData.DefaultVertexStride
 ):
   require(
-    vertexStride == 6 || vertexStride == 8 || vertexStride == 9,
-    s"Vertex stride must be 6 (pos+normal), 8 (pos+normal+uv), or 9 (pos+normal+uv+alpha), got $vertexStride"
+    TriangleMeshData.SupportedVertexStrides.contains(vertexStride),
+    "Vertex stride must be 6 (pos+normal), 8 (pos+normal+uv), 9 (pos+normal+uv+alpha) " +
+      s"or 12 (pos+normal+uv+rgba), got $vertexStride"
   )
   require(
     vertices.isEmpty || vertices.length % vertexStride == 0,
@@ -31,7 +37,8 @@ case class TriangleMeshData(
 
   def numVertices: Int = if vertices.isEmpty then 0 else vertices.length / vertexStride
   def numTriangles: Int = indices.length / 3
-  def hasUVs: Boolean = vertexStride == 8
+  /** True for every stride that carries UVs after the normal: all but the legacy stride 6. */
+  def hasUVs: Boolean = vertexStride != TriangleMeshData.LegacyVertexStride
 
 object TriangleMeshData:
   /** Default vertex stride includes UV coordinates (position + normal + UV = 8 floats) */
@@ -42,6 +49,15 @@ object TriangleMeshData:
 
   /** Extended vertex stride with per-vertex alpha (position + normal + UV + alpha = 9 floats) */
   val VertexStrideWithAlpha: Int = 9
+
+  /** Extended vertex stride with a per-vertex colour (position + normal + UV + RGBA = 12 floats) */
+  val VertexStrideWithColour: Int = 12
+
+  /** Floats per vertex the colour adds: red, green, blue, alpha */
+  val ColourComponents: Int = 4
+
+  val SupportedVertexStrides: Set[Int] =
+    Set(LegacyVertexStride, DefaultVertexStride, VertexStrideWithAlpha, VertexStrideWithColour)
 
   val empty: TriangleMeshData = TriangleMeshData(Array.emptyFloatArray, Array.emptyIntArray, 6)
 
@@ -118,3 +134,41 @@ object TriangleMeshData:
     }
 
     TriangleMeshData(newVertices, mesh.indices, vertexStride = 9)
+
+  /**
+   * Add a per-vertex RGBA colour to mesh, extending stride from 8 to 12.
+   *
+   * Takes a mesh with stride=8 (pos+normal+uv) and returns a new mesh with stride=12
+   * (pos+normal+uv+rgba). `rgba` holds four floats per vertex, in vertex order: red, green, blue,
+   * alpha. The values are non-negative multipliers of the object's material colour and alpha;
+   * they are not clamped above 1, so a value above 1 brightens (alpha 0 = transparent,
+   * 1 = opaque).
+   *
+   * @param mesh Source mesh with stride=8
+   * @param rgba Four finite floats >= 0 per vertex, `4 * mesh.numVertices` in total
+   * @return New mesh with stride=12 and the colour appended to every vertex
+   */
+  def withColours(mesh: TriangleMeshData, rgba: Array[Float]): TriangleMeshData =
+    require(
+      mesh.vertexStride == DefaultVertexStride,
+      s"Can only add colours to stride=8 meshes, got stride=${mesh.vertexStride}"
+    )
+    require(
+      rgba.length == mesh.numVertices * ColourComponents,
+      s"Colours must have $ColourComponents floats per vertex " +
+        s"(${mesh.numVertices * ColourComponents} for ${mesh.numVertices} vertices), got ${rgba.length}"
+    )
+    val firstInvalid = rgba.indexWhere(c => c.isNaN || c.isInfinity || c < 0f)
+    require(
+      firstInvalid < 0,
+      s"Colour values must be finite and >= 0, got ${rgba(firstInvalid)} at index $firstInvalid"
+    )
+
+    val newVertices = new Array[Float](mesh.numVertices * VertexStrideWithColour)
+    for (i <- 0 until mesh.numVertices) {
+      val dstOffset = i * VertexStrideWithColour
+      System.arraycopy(mesh.vertices, i * DefaultVertexStride, newVertices, dstOffset, DefaultVertexStride)
+      System.arraycopy(rgba, i * ColourComponents, newVertices, dstOffset + DefaultVertexStride, ColourComponents)
+    }
+
+    TriangleMeshData(newVertices, mesh.indices, VertexStrideWithColour)
